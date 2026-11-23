@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, status
-from app.models import TaskCreate, TaskResponse, TaskSuggestionRequest, TaskExplanationRequest
+from app.models import TaskCreate, TaskUpdate, TaskResponse, TaskSuggestionRequest, TaskExplanationRequest
 from app.llm import(
     LLMNotconfigured,
     LLMProviderError,
@@ -19,19 +19,20 @@ from contextlib import asynccontextmanager
 from app.agents.graph import build_agent
 from langgraph.types import Command
 from app.models import AssistantResumeRequest
+from app.database import (SessionLocal, create_database_tables, TaskRecord,)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    connection = sqlite3.connect(
-    "agent.memory.db",
-    check_same_thread = False,
-    )
-    checkpointer = SqliteSaver(connection)
-    checkpointer.setup()
-    app.state.agent_graph = build_agent(checkpointer)
-    yield
-    connection.close()
+     # Create the task database tables if they don't exist.
+    create_database_tables()
+
+    # Initialize persistent LangGraph conversation memory.
+    with SqliteSaver.from_conn_string(
+        "agent_memory.db"
+    ) as checkpointer:
+        app.state.agent_graph = build_agent(checkpointer)
+        yield
 
 """Important: agent_memory.db is created locally. The connection stays open while FastAPI is running and is closed during application shutdown.
 This is a local learning setup; production deployments need appropriate database lifecycle and concurrency management."""
@@ -44,8 +45,8 @@ app = FastAPI(
 )
 
 # Temporary in-memory storage for this lesson.
-tasks: dict[int, TaskResponse] = {}
-next_task_id = 1
+#tasks: dict[int, TaskResponse] = {}
+#next_task_id = 1
 
 @app.get("/")
 def root():
@@ -65,31 +66,100 @@ def health_check():
 
 @app.post("/tasks", response_model=TaskResponse, status_code= status.HTTP_201_CREATED)
 def create_task(task: TaskCreate) -> TaskResponse:
-    global next_task_id
-    created_task = TaskResponse(
-        id = next_task_id,
-        title = task.title,
-        description = task.description,
-        priority = task.priority,
-        completed = False,
-    )
-    tasks[next_task_id] = created_task
-    next_task_id += 1
+    """Save a new task in the SQLite database."""
 
-    return created_task
+    with SessionLocal() as db:
+        db_task = TaskRecord(
+            title=task.title,
+            description=task.description,
+            priority=task.priority,
+            completed=False,
+        )
+
+        db.add(db_task)
+        db.commit()
+        db.refresh(db_task)
+
+        return TaskResponse(
+            id=db_task.id,
+            title=db_task.title,
+            description=db_task.description,
+            priority=db_task.priority,
+            completed=db_task.completed,
+        )
 
 
 @app.get("/tasks", response_model=list[TaskResponse])
 def list_tasks() -> list[TaskResponse]:
-    return list(tasks.values())
+    """Retrieve all tasks from SQLite."""
+
+    with SessionLocal() as db:
+        db_tasks = (
+            db.query(TaskRecord)
+            .order_by(TaskRecord.id)
+            .all()
+        )
+
+        return [
+            TaskResponse(
+                id=task.id,
+                title=task.title,
+                description=task.description,
+                priority=task.priority,
+                completed=task.completed,
+            )
+            for task in db_tasks
+        ]
 
 
 @app.get("/tasks/{task_id}", response_model=TaskResponse)
 def get_task(task_id: int) -> TaskResponse:
-    task = tasks.get(task_id)
-    if task is None:
-        raise HTTPException(status_code = status.HTTP_404_NOT_FOUND, detail=f"Task {task_id} not found")
-    return task
+    """Retrieve one task by its ID."""
+
+    with SessionLocal() as db:
+        task = db.get(TaskRecord, task_id)
+
+        if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Task {task_id} not found",
+            )
+
+        return TaskResponse(
+            id=task.id,
+            title=task.title,
+            description=task.description,
+            priority=task.priority,
+            completed=task.completed,
+        )
+
+
+@app.patch("/tasks/{task_id}/complete", response_model=TaskResponse)
+def complete_task(task_id: int) -> TaskResponse:
+    """Mark an existing task as completed."""
+
+    with SessionLocal() as db:
+        task = db.get(TaskRecord, task_id)
+
+        if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Task {task_id} not found",
+            )
+
+        task.completed = True
+
+        db.commit()
+        db.refresh(task)
+
+        return TaskResponse(
+            id=task.id,
+            title=task.title,
+            description=task.description,
+            priority=task.priority,
+            completed=task.completed,
+        )
+
 
 @app.post("/tasks/suggest", response_model=Tasksuggestion)
 def suggest_task_endpoint(body : TaskSuggestionRequest) -> Tasksuggestion:
@@ -247,10 +317,13 @@ def assistant_resume(body: AssistantResumeRequest):
                 detail="No pending approval exists for this conversation",
             )
 
-        if approval.get("tool") != "create_task":
+        if approval.get("tool") not in {
+            "create_task",
+            "update_task",
+        }:
             raise HTTPException(
-                status_code=409,
-                detail="This approval request cannot be processed here",
+                status_code=400,
+                detail="Unsupported tool for approval",
             )
 
         result = app.state.agent_graph.invoke(
@@ -330,3 +403,39 @@ def get_approval_status(thread_id: str):
             status_code=502,
             detail="Could not retrieve approval status",
         ) from exc
+
+
+@app.patch("/tasks/{task_id}", response_model=TaskResponse)
+def update_task(task_id: int, update: TaskUpdate) -> TaskResponse:
+    """Update selected fields of an existing task."""
+
+    changes = update.model_dump(exclude_unset=True)
+
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one field must be provided",
+        )
+
+    with SessionLocal() as db:
+        task = db.get(TaskRecord, task_id)
+
+        if task is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Task {task_id} not found",
+            )
+
+        for field, value in changes.items():
+            setattr(task, field, value)
+
+        db.commit()
+        db.refresh(task)
+
+        return TaskResponse(
+            id=task.id,
+            title=task.title,
+            description=task.description,
+            priority=task.priority,
+            completed=task.completed,
+        )

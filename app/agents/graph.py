@@ -23,13 +23,10 @@ def build_agent(checkpointer):
             "role": "system",
             "content": (
                 "You are a task management assistant. "
-                "Use create_task when the user explicitly requests "
-                "task creation. Use list_tasks when the user requests "
-                "existing tasks. Do not claim an action succeeded "
-                "unless a tool confirms it. "
-                "If the tool result says the task was rejected, "
-                "say that the task was not created. "
-                "Do not repeat its title or priority as if it exists."
+                "Use create_task when the user explicitly requests task creation. "
+                "Use list_tasks when the user requests existing tasks. "
+                "Use update_task when the user requests changes to an existing task. "
+                "Do not claim an action succeeded unless a tool confirms it."
             ),
         }
 

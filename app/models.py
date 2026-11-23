@@ -15,6 +15,21 @@ class TaskCreate(BaseModel):
     priority: Literal["low", "medium", "high"] = "medium"
 
 
+class TaskUpdate(BaseModel):
+    title: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=100,
+    )
+
+    description: str | None = Field(
+        default=None,
+        max_length=500,
+    )
+
+    priority: Literal["low", "medium", "high"] | None = None
+
+
 class TaskResponse(BaseModel):
     id: int
     title: str

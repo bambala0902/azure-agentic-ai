@@ -2,22 +2,26 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app, tasks
-import app.main as main_module
+from app.database import SessionLocal, TaskRecord, create_database_tables
 from app.llm import(
     LLMNotconfigured,
     LLMProviderError,
     Tasksuggestion,
-) 
+)
+from app.main import app
+
 client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def reset_tasks():
-    tasks.clear()
-    main_module.next_task_id = 1
+    create_database_tables()
+    with SessionLocal() as db:
+        db.query(TaskRecord).delete()
+        db.commit()
     yield
-    tasks.clear()
-    main_module.next_task_id = 1
+    with SessionLocal() as db:
+        db.query(TaskRecord).delete()
+        db.commit()
 
 
 def test_root_endpoint():
