@@ -66,3 +66,20 @@ class AssistantResumeRequest(BaseModel):
         max_length=100,
     )
     approved: bool
+    
+class MemoryCreate(BaseModel):
+    user_id: str = Field(min_length=1, max_length=100)
+    memory_key: str = Field(min_length=1, max_length=100)
+    memory_value: str = Field(min_length=1, max_length=5000)
+
+
+class MemoryUpdate(BaseModel):
+    user_id: str = Field(min_length=1, max_length=100)
+    memory_value: str = Field(min_length=1, max_length=5000)
+
+
+class MemoryResponse(BaseModel):
+    id: int
+    user_id: str
+    memory_key: str
+    memory_value: str

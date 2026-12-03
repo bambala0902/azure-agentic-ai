@@ -20,7 +20,13 @@ from app.agents.graph import build_agent
 from langgraph.types import Command
 from app.models import AssistantResumeRequest
 from app.database import (SessionLocal, create_database_tables, TaskRecord,)
-
+from app.models import MemoryCreate, MemoryUpdate, MemoryResponse
+from app.services.memory_service import (
+    save_memory,
+    get_memory,
+    update_memory,
+    delete_memory,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -439,3 +445,75 @@ def update_task(task_id: int, update: TaskUpdate) -> TaskResponse:
             priority=task.priority,
             completed=task.completed,
         )
+@app.post("/memories", response_model=MemoryResponse, status_code=201)
+def create_memory_endpoint(body: MemoryCreate) -> MemoryResponse:
+    try:
+        result = save_memory(
+            body.user_id,
+            body.memory_key,
+            body.memory_value,
+        )
+        return result
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        ) from exc
+
+
+@app.get("/memories/{memory_key}", response_model=MemoryResponse)
+def get_memory_endpoint(
+    memory_key: str,
+    user_id: str,
+) -> MemoryResponse:
+
+    result = get_memory(user_id, memory_key)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Memory not found",
+        )
+
+    return result
+
+
+@app.put("/memories/{memory_key}", response_model=MemoryResponse)
+def update_memory_endpoint(
+    memory_key: str,
+    body: MemoryUpdate,
+) -> MemoryResponse:
+
+    result = update_memory(
+        body.user_id,
+        memory_key,
+        body.memory_value,
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Memory not found",
+        )
+
+    return result
+
+
+@app.delete("/memories/{memory_key}")
+def delete_memory_endpoint(
+    memory_key: str,
+    user_id: str,
+):
+    deleted = delete_memory(user_id, memory_key)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Memory not found",
+        )
+
+    return {
+        "status": "deleted",
+        "memory_key": memory_key,
+    }
