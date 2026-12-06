@@ -274,9 +274,13 @@ def assistant_chat(body: AssistantRequest):
                     }
                 ]
             },
-            config = {
-                "configurable":{"thread_id": body.thread_id},
-                "recursion_limit": 10}
+            config={
+                "configurable": {
+                    "thread_id": body.thread_id,
+                    "user_id": body.user_id,
+                },
+                "recursion_limit": 10,
+            },
         )
         # Check whether LangGraph paused for approval.
         interrupts = result.get("__interrupt__", [])
@@ -341,6 +345,7 @@ def assistant_resume(body: AssistantResumeRequest):
             config={
                 "configurable": {
                     "thread_id": body.thread_id,
+                    "user_id": body.user_id,
                 },
                 "recursion_limit": 10,
             },
@@ -453,7 +458,7 @@ def create_memory_endpoint(body: MemoryCreate) -> MemoryResponse:
             body.memory_key,
             body.memory_value,
         )
-        return result
+        return MemoryResponse.model_validate(result)
 
     except ValueError as exc:
         raise HTTPException(
@@ -476,7 +481,7 @@ def get_memory_endpoint(
             detail="Memory not found",
         )
 
-    return result
+    return MemoryResponse.model_validate(result)
 
 
 @app.put("/memories/{memory_key}", response_model=MemoryResponse)
@@ -497,7 +502,7 @@ def update_memory_endpoint(
             detail="Memory not found",
         )
 
-    return result
+    return MemoryResponse.model_validate(result)
 
 
 @app.delete("/memories/{memory_key}")

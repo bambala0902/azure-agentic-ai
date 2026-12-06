@@ -51,13 +51,24 @@ class TaskExplanationRequest(BaseModel):
     )
 
 class AssistantRequest(BaseModel):
-    message: str = Field(min_length=3, max_length=2000)
-    thread_id : str = Field(
-        default ="default",
-        min_length =3,
-        max_length = 100,
-        description = "Indentifies a conversation thread.",
-        )
+    message: str = Field(
+        min_length=3,
+        max_length=2000,
+    )
+
+    thread_id: str = Field(
+        default="default",
+        min_length=3,
+        max_length=100,
+        description="Identifies a conversation thread.",
+    )
+
+    user_id: str = Field(
+        default="user-001",
+        min_length=1,
+        max_length=100,
+        description="Identifies the user whose longterm memories are available.",
+    )
 
 
 class AssistantResumeRequest(BaseModel):
@@ -66,7 +77,14 @@ class AssistantResumeRequest(BaseModel):
         max_length=100,
     )
     approved: bool
-    
+
+    user_id : str = Field(
+        default= "user-001",
+        min_length=1,
+        max_length=100,
+    )
+
+
 class MemoryCreate(BaseModel):
     user_id: str = Field(min_length=1, max_length=100)
     memory_key: str = Field(min_length=1, max_length=100)
@@ -83,3 +101,4 @@ class MemoryResponse(BaseModel):
     user_id: str
     memory_key: str
     memory_value: str
+

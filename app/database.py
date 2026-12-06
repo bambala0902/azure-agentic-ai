@@ -1,5 +1,6 @@
 
-from datetime import datetime, timezone
+from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import (
     Boolean,
@@ -63,7 +64,7 @@ class TaskRecord(Base):
         nullable=False,
     )
 
-    priority: Mapped[str] = mapped_column(
+    priority: Mapped[Literal["low", "medium", "high"]] = mapped_column(
         String(10),
         default="medium",
         nullable=False,

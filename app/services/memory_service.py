@@ -130,3 +130,17 @@ def delete_memory(
         db.commit()
 
         return True
+
+def get_user_memories(user_id: str) -> list[dict]:
+    "Retrieve all long-term memories belonging to a specific user."
+    with SessionLocal() as db:
+        memories = (
+            db.query(MemoryRecord)
+            .filter(MemoryRecord.user_id == user_id)
+            .order_by(MemoryRecord.id)
+            .all()
+        )
+        return [
+            _memory_to_dict(memory) for memory in memories
+        ]
+
